@@ -1,3 +1,21 @@
+printer-driver-fp620kp (0.2.0) unstable; urgency=medium
+
+  * Add built-in font text mode for plain text: new texttofp620kp filter
+    and jolimark-fp620kp-text.ppd, shared validation/emit module, and
+    fp620kp-text CLI (--check, --emit, --verbose).
+  * Accept printable ASCII, CR/LF/TAB/FF and characters whose GB18030
+    encoding is 1 or 2 bytes.  Reject invalid UTF-8, unsupported control
+    characters and all 4-byte GB18030 characters; text that is rejected
+    automatically falls back to the raster graphics path with a WARNING
+    in the job log.
+  * Remove the 360x360dpi interlaced output mode.  The PPD now offers
+    180x180 and 360x180 dpi only; 360x180 still rasterizes at 360x360
+    and combines row pairs back to 180 dpi for a single-pass output.
+  * install.sh and fp620kp-setup now create FP620K (graphics, default)
+    and FP620K-Text (text-first) queues on the same USB device.
+
+ -- johnwoo <johnwoo@example.com>  Wed, 23 Dec 2026 14:25:00 +0800
+
 printer-driver-fp620kp (0.1.1) unstable; urgency=medium
 
   * Fix missing horizontal strokes in small CJK text at 360x180: ask CUPS

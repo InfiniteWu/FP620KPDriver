@@ -289,8 +289,6 @@ dDEVICEHEIGHTPOINTS=1368"
 *FoomaticRIPOptionSetting Resolution=360x180dpi: " -r360x180"
 *Resolution 360x216dpi/360x216 dpi: "%% FoomaticRIPOptionSetting: Resolution=360x216dpi"
 *FoomaticRIPOptionSetting Resolution=360x216dpi: " -r360x216"
-*Resolution 360x360dpi/360x360 DPI: "%% FoomaticRIPOptionSetting: Resolution=360x360dpi"
-*FoomaticRIPOptionSetting Resolution=360x360dpi: " -r360x360"
 *CloseUI: *Resolution
 
 *CloseGroup: General

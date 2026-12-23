@@ -1,15 +1,21 @@
 Jolimark FP-620K+ CUPS driver
 =============================
 
-This package installs the CUPS filter, backend and PPD.  It does not create
-a print queue automatically, because a package should not change the user's
-printer configuration without asking.
+This package installs the CUPS filters, backend and PPDs.  It does not
+create print queues automatically, because a package should not change the
+user's printer configuration without asking.
 
-Create or update the queue with:
+Create or update the queues with:
 
     sudo fp620kp-setup
 
-To make it the system default printer and print the calibration page:
+The helper creates two queues on the same USB device:
+
+    FP620K       raster graphics queue (recommended default), for PDF, images and text
+    FP620K-Text  text-first queue: plain text tries the built-in fonts first
+
+To make the graphics queue the system default printer and print the
+calibration page:
 
     sudo fp620kp-setup --default --test
 
@@ -18,12 +24,50 @@ different node, pass it explicitly:
 
     sudo fp620kp-setup --device /dev/usb/lp1
 
-The queue name defaults to FP620K; use --name to change it.
+The queue names default to FP620K and FP620K-Text; use --name and
+--text-name to change them.
 
-You can also add the printer through the desktop printer settings or the CUPS
-web interface at http://localhost:631/.  The PPD is installed as
-/usr/share/cups/model/jolimark-fp620kp.ppd.
+You can also add printers through the desktop printer settings or the CUPS
+web interface at http://localhost:631/.  The PPDs are installed as
+/usr/share/cups/model/jolimark-fp620kp.ppd and
+/usr/share/cups/model/jolimark-fp620kp-text.ppd.
 
-Default job options are 360x180 dpi and unidirectional printing.  Use
-"lp -d FP620K -o Resolution=180x180dpi file.pdf" for the faster 180x180 mode,
-or "PrintDirection=Bidirectional" if speed matters more than straight lines.
+Default job options are 360x180 dpi and unidirectional printing for the
+graphics queue.  Use "lp -d FP620K -o Resolution=180x180dpi file.pdf" for
+the faster 180x180 mode, or "PrintDirection=Bidirectional" if speed matters
+more than straight lines.
+
+Built-in font mode on FP620K-Text
+---------------------------------
+
+Plain UTF-8 text sent to FP620K-Text is handled by texttofp620kp.  It uses
+the printer's built-in character fonts only when every character is
+printable in ESC/P2K character mode:
+
+  - printable ASCII (0x20-0x7E)
+  - CR, LF, TAB and FF
+  - characters whose GB18030 encoding is 1 or 2 bytes
+
+All other text is rejected as a whole and automatically re-printed through
+the raster graphics path (rastertofp620kp), with a WARNING in the CUPS job
+log.  This includes every 4-byte GB18030 character (CJK extension
+ideographs, emoji, half-width katakana, and so on), invalid UTF-8, NUL and
+all other control characters.
+
+A leading UTF-8 BOM is ignored; a U+FEFF later in the text is rejected.
+Empty or BOM-only text produces no output.
+
+Use fp620kp-text to test text before or after printing:
+
+    printf '中文测试\n' | fp620kp-text --check
+    fp620kp-text --emit text.txt > text.esc
+
+The exit status is 0 when the text can use the built-in fonts and 1 when it
+needs the graphics fallback.
+
+- A GUI editor such as FeatherPad submits rendered `application/pdf` from its
+  Print dialog, not `text/plain`; even on FP620K-Text that takes the raster
+  graphics path.  Use `lp -d FP620K-Text text.txt` for built-in fonts.
+
+PDF, PostScript and image jobs sent to FP620K-Text still go through the
+raster graphics path.

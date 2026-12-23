@@ -1,10 +1,11 @@
 #!/bin/sh
 #
-# Create or update the CUPS queue for a Jolimark FP-620K+.
+# Create or update the CUPS queues for a Jolimark FP-620K+.
 #
 set -eu
 
 NAME="${FP620K_QUEUE:-FP620K}"
+TEXT_NAME="${FP620K_TEXT_QUEUE:-}"
 DEVICE="${FP620K_DEVICE:-}"
 TEST=0
 SET_DEFAULT=0
@@ -14,12 +15,17 @@ usage()
     cat <<'EOF'
 Usage: sudo fp620kp-setup [options]
 
+Creates or updates two CUPS queues sharing the same USB device:
+  FP620K       graphics/PDF/image queue (recommended default)
+  FP620K-Text  text/plain uses built-in fonts, otherwise raster graphics
+
 Options:
-  -d, --device PATH   USB printer device (default: first /dev/usb/lp*)
-  -n, --name NAME     CUPS queue name (default: FP620K)
-      --default       Set the queue as the system default printer
-      --test          Print the calibration page after setup
-  -h, --help          Show this help
+  -d, --device PATH       USB printer device (default: first /dev/usb/lp*)
+  -n, --name NAME         graphics CUPS queue name (default: FP620K)
+      --text-name NAME    text-mode CUPS queue name (default: NAME-Text)
+      --default           Set the graphics queue as the system default printer
+      --test              Print the calibration page after setup
+  -h, --help              Show this help
 EOF
 }
 
@@ -33,6 +39,11 @@ while [ $# -gt 0 ]; do
         -n|--name)
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             NAME=$2
+            shift 2
+            ;;
+        --text-name)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            TEXT_NAME=$2
             shift 2
             ;;
         --default)
@@ -54,6 +65,15 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+if [ -z "$TEXT_NAME" ]; then
+    TEXT_NAME="${NAME}-Text"
+fi
+
+if [ "$TEXT_NAME" = "$NAME" ]; then
+    echo "错误: 文本队列名不能与图形队列名相同。" >&2
+    exit 1
+fi
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "请使用 sudo 运行：sudo fp620kp-setup" >&2
@@ -85,32 +105,49 @@ if [ -z "$DEVICE" ] || [ ! -e "$DEVICE" ]; then
 fi
 
 PPD=/usr/share/cups/model/jolimark-fp620kp.ppd
-if [ ! -f "$PPD" ]; then
-    echo "找不到 PPD：$PPD" >&2
+TEXT_PPD=/usr/share/cups/model/jolimark-fp620kp-text.ppd
+if [ ! -f "$PPD" ] || [ ! -f "$TEXT_PPD" ]; then
+    echo "找不到 PPD：$PPD 或 $TEXT_PPD" >&2
     exit 1
 fi
 
-if lpstat -p "$NAME" >/dev/null 2>&1; then
-    echo "更新已有队列 $NAME ..."
-else
-    echo "创建队列 $NAME ..."
-fi
+setup_queue()
+{
+    queue=$1
+    ppd=$2
 
-lpadmin -p "$NAME" -E \
-    -v "fp620kp:$DEVICE" \
-    -P "$PPD" \
-    -o Resolution=360x180dpi \
-    -o PrintDirection=Unidirectional \
-    -o PageSize=A4
+    if lpstat -p "$queue" >/dev/null 2>&1; then
+        echo "更新已有队列 $queue ..."
+    else
+        echo "创建队列 $queue ..."
+    fi
+
+    lpadmin -p "$queue" -E \
+        -v "fp620kp:$DEVICE" \
+        -P "$ppd" \
+        -o Resolution=360x180dpi \
+        -o PrintDirection=Unidirectional \
+        -o PageSize=A4
+}
+
+setup_queue "$NAME" "$PPD"
+setup_queue "$TEXT_NAME" "$TEXT_PPD"
 
 if [ "$SET_DEFAULT" -eq 1 ]; then
     lpadmin -d "$NAME"
-    echo "已设为系统默认打印机。"
+    echo "已把图形队列 $NAME 设为系统默认打印机。"
 fi
 
-echo "队列 $NAME 已就绪："
+echo "队列已就绪："
+if [ "$SET_DEFAULT" -eq 1 ]; then
+    echo "  $NAME（系统默认，图形/PDF/图片）"
+else
+    echo "  $NAME（图形/PDF/图片）"
+fi
+echo "  $TEXT_NAME（文本优先）"
 echo "  设备: fp620kp:$DEVICE"
 lpstat -p "$NAME" -l | sed 's/^/  /'
+lpstat -p "$TEXT_NAME" -l | sed 's/^/  /'
 
 if [ "$TEST" -eq 1 ]; then
     CALIBRATION=/usr/share/doc/printer-driver-fp620kp/calibration.ps

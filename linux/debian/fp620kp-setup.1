@@ -1,21 +1,39 @@
-.TH FP620KP-SETUP 1 "2026-11-10" "printer-driver-fp620kp 0.1.1" "User Commands"
+.TH FP620KP-SETUP 1 "2026-12-23" "printer-driver-fp620kp 0.2.0" "System Administration"
 .SH NAME
-fp620kp-setup \- create or update a CUPS queue for the Jolimark FP-620K+
+fp620kp-setup \- create or update CUPS queues for the Jolimark FP-620K+
 .SH SYNOPSIS
 .B sudo fp620kp-setup
 .RI [ options ]
 .SH DESCRIPTION
 .B fp620kp-setup
-creates or updates a CUPS print queue that uses the
+creates or updates two CUPS print queues that share the same device and use the
 .B fp620kp
-backend and the installed
+backend:
+.TP
+.I FP620K
+Graphics queue using
 .IR jolimark-fp620kp.ppd .
-It defaults to the first USB printer device,
-.IR /dev/usb/lp0 ,
-and to the queue name
-.IR FP620K .
+PDF, PostScript, image and text jobs go through the raster graphics path
+.RB ( rastertofp620kp ).
+.TP
+.I FP620K\-Text
+Text-first queue using
+.IR jolimark-fp620kp\-text.ppd .
+Plain text that fits the FP-620K+ built-in character fonts is sent directly by
+.B texttofp620kp
+filter.
+Other text (such as 4-byte GB18030 characters) automatically falls back to the
+raster graphics path and logs a warning; PDF and image jobs use the graphics
+path as usual.
 .PP
-The queue is configured for 360x180 dpi and unidirectional printing.
+The helper defaults to the first USB printer device,
+.IR /dev/usb/lp0 ,
+and to the queue names
+.IR FP620K
+and
+.IR FP620K\-Text .
+The queues are configured for 360x180 dpi and unidirectional printing where
+those options apply.
 .SH OPTIONS
 .TP
 .BR \-d ", " \-\-device " " \fIPATH\fR
@@ -24,17 +42,37 @@ Use the USB printer device at
 .TP
 .BR \-n ", " \-\-name " " \fINAME\fR
 Use
-.IR NAME
-as the CUPS queue name.
+.I NAME
+as the graphics CUPS queue name.
+.TP
+.B \-\-text-name " " \fINAME\fR
+Use
+.I NAME
+as the text-mode CUPS queue name.  The default is the graphics queue name
+followed by
+.IR \-Text .
 .TP
 .B \-\-default
-Set the new queue as the system default printer.
+Set the graphics queue as the system default printer.
 .TP
 .B \-\-test
-Print the calibration page after the queue has been created.
+Print the calibration page after the queues have been created.
 .TP
 .BR \-h ", " \-\-help
 Show a short help message.
+.SH ENVIRONMENT
+.TP
+.B FP620K_QUEUE
+Default graphics queue name instead of
+.IR FP620K .
+.TP
+.B FP620K_TEXT_QUEUE
+Default text queue name instead of the graphics queue name followed by
+.IR \-Text .
+.TP
+.B FP620K_DEVICE
+Default USB printer device instead of the first
+.IR /dev/usb/lp* .
 .SH EXAMPLES
 .nf
 sudo fp620kp-setup
@@ -44,4 +82,6 @@ sudo fp620kp-setup --default --test
 .SH SEE ALSO
 .BR lpadmin (8),
 .BR lp (1),
-.BR lpstat (1)
+.BR lpstat (1),
+.BR fp620kp-text (1),
+.BR texttofp620kp

@@ -15,7 +15,9 @@
 # Build and packaging output
 /release/
 /linux/rastertofp620kp
+/linux/texttofp620kp
 /linux/fp620kp
+/linux/fp620kp-text
 /linux/src/*.o
 /linux/tools/lpgstatus
 /linux/tools/pjl_probe

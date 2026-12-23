@@ -11,11 +11,20 @@ Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, cups, cups-filters, ghostscript
 Recommends: system-config-printer
 Description: CUPS driver for the Jolimark FP-620K+ 24-pin printer
- This package provides a CUPS filter, backend and PPD for the Jolimark
- FP-620K+ 24-pin dot matrix printer.  The filter generates ESC/P2K
- graphics directly, supports 180x180, 360x180 and 360x360 dpi modes,
- and defaults to unidirectional printing so vertical lines stay straight.
+ This package provides CUPS filters, a backend and PPDs for the Jolimark
+ FP-620K+ 24-pin dot matrix printer.  The rastertofp620kp filter generates
+ ESC/P2K graphics directly, supports 180x180 and 360x180 dpi modes,
+ and defaults to unidirectional printing so vertical lines stay
+ straight.
  .
- The backend reads the USB printer status through LPGETSTATUS and
- reports paper-out and offline conditions to CUPS.  A small helper,
- fp620kp-setup, creates the print queue after the driver is installed.
+ The texttofp620kp filter and jolimark-fp620kp-text.ppd add a text-first
+ queue: plain UTF-8 text uses the printer's built-in character fonts for
+ printable ASCII, CR/LF/TAB/FF and 1- or 2-byte GB18030 characters.  Other
+ text (including every 4-byte GB18030 character), PDF and image jobs fall
+ back automatically to the raster graphics path.  The fp620kp-text helper
+ checks text against the same boundary as the filter.
+ .
+ The backend reads the USB printer status through LPGETSTATUS and reports
+ paper-out and offline conditions to CUPS.  The fp620kp-setup helper
+ creates or updates both print queues (FP620K and FP620K-Text) after the
+ driver is installed.

@@ -27,11 +27,12 @@
  *     -o fp620k-origin-y=<points>
  *     -o PrintDirection=Unidirectional|Bidirectional
  *     -o fp620k-unidirectional=0|1
- *     -o fp620k-output-y=180|360
  *
- * 360x180 is a high-quality mode: CUPS rasterizes at 360x360 and the filter
- * combines pairs of rows (OR) into 180 dpi.  Rendering CJK text directly at
- * 180 dpi makes Ghostscript drop many one-pixel horizontal strokes.
+ * The PPD offers 180x180 and 360x180 dpi.  360x180 is a high-quality mode:
+ * CUPS rasterizes at 360x360 and the filter combines pairs of rows (OR)
+ * into 180 dpi before printing a single pass at 360x180.  Rendering CJK
+ * text directly at 180 dpi makes Ghostscript drop many one-pixel horizontal
+ * strokes.
  *
  * Unidirectional printing is the default.  The printer's own "print
  * direction" setting defaults to AUTO, and neither this filter nor the
@@ -110,11 +111,10 @@ struct resolution
 
 static const struct resolution resolutions[] =
 {
-  { 180, 180, 0x27 },		/* 24-pin, 180 dpi, mode 39 */
-  { 360, 360, 0x28 },		/* 24-pin, 360x360 dpi, two-pass interlace */
-  { 360, 180, 0x28 },		/* 24-pin, 360 dpi, mode 40 */
-  { 120, 180, 0x21 },		/* 24-pin, 120 dpi, mode 33 */
-  {  90, 180, 0x26 }		/* 24-pin,  90 dpi, mode 38 */
+  { 180, 180, 0x27 },		/* 24-pin, 180x180 dpi, mode 39 */
+  { 360, 180, 0x28 },		/* 24-pin, 360x180 dpi, mode 40 */
+  { 120, 180, 0x21 },		/* 24-pin, 120x180 dpi, mode 33 */
+  {  90, 180, 0x26 }		/* 24-pin,  90x180 dpi, mode 38 */
 };
 
 static double	origin_x_pt = DEFAULT_ORIGIN_X_PT;
@@ -216,48 +216,15 @@ feed_dots(FILE *out, long dots)
 }
 
 /*
- * 'feed_rows()' - Advance the paper by raster rows at the given resolution.
- *
- * At 180 dpi ESC J takes a count in 1/180 inch units.  The 360x360 mode
- * needs half that step for its two-pass interlace, so it uses ESC ( v,
- * which addresses 1/360 inch units (verified on the hardware).
- */
-
-static void
-feed_rows(FILE *out, long rows, unsigned ydpi)
-{
-  if (ydpi >= 360)
-  {
-    while (rows > 0)
-    {
-      int n = rows > 65535 ? 65535 : (int)rows;
-
-      fputc(0x1b, out);
-      fputc('(', out);
-      fputc('v', out);
-      fputc(2, out);
-      fputc(0, out);
-      fputc(n & 0xff, out);
-      fputc((n >> 8) & 0xff, out);
-
-      rows -= n;
-    }
-  }
-  else
-    feed_dots(out, rows);
-}
-
-/*
  * 'start_page()' - Emit the page initialization sequence.
  */
 
 static void
-start_page(FILE *out, const struct resolution *res)
+start_page(FILE *out)
 {
   /*
    * ESC @     reset printer
    * ESC U 1   unidirectional printing (ESC U 0 for bidirectional)
-   * ESC ( U   set positioning unit to 1/360 inch (360x360 mode only)
    * ESC P     select 10 cpi (matches the verified reference output)
    * ESC l 0   left margin = 0
    * CR        carriage return
@@ -268,13 +235,6 @@ start_page(FILE *out, const struct resolution *res)
   fputc(0x1b, out);
   fputc('U', out);
   fputc(unidirectional ? 1 : 0, out);
-
-  if (res->ydpi >= 360)
-  {
-    static const unsigned char unit360[] = { 0x1b, '(', 'U', 1, 0, 10 };
-
-    fwrite(unit360, 1, sizeof(unit360), out);
-  }
 
   fputs("\033P", out);
   fputc(0x1b, out);
@@ -322,56 +282,39 @@ is_black(const cups_page_header2_t *h, const unsigned char *row,
  */
 
 static int
-print_page(cups_raster_t *ras, const cups_page_header2_t *h,
-           const char *options, FILE *out)
+print_page(cups_raster_t *ras, const cups_page_header2_t *h, FILE *out)
 {
   const struct resolution *res;
-  unsigned	width, height, bpl, max_cols, block_rows, passes, pass;
+  unsigned	width, height, bpl, max_cols, block_rows;
   unsigned	out_ydpi, combine, out_height;
   unsigned char	*row = NULL, *band = NULL, *data = NULL;
-  unsigned	x, y, r, k, i, pin, src;
+  unsigned	x, y, r, k, i, pin;
   long		start_col, indent, feed, pos;
   long		top_pt;
   int		ok = 0;
 
   /*
-   * 360x180 is rendered by CUPS at 360x360 and then reduced vertically
-   * by OR-ing pairs of source rows.  Ghostscript drops many one-pixel
-   * horizontal strokes when it rasterizes CJK text directly at 180 dpi;
-   * rendering at 360 dpi first and combining the rows keeps them.
+   * This driver only outputs 180 dpi vertically.  360x180 is rendered by
+   * CUPS at 360x360 and then reduced by OR-ing pairs of source rows.
+   * Ghostscript drops many one-pixel horizontal strokes when it rasterizes
+   * CJK text directly at 180 dpi; rendering at 360 dpi first and combining
+   * the rows keeps them.
    */
 
-  out_ydpi = h->HWResolution[1];
-  combine  = 1;
-
+  if (h->HWResolution[1] == 360)
   {
-    const char *output_y = get_option(options, "fp620k-output-y");
-
-    if (output_y)
-    {
-      unsigned requested = (unsigned)atoi(output_y);
-
-      if (requested == 180 || requested == 360)
-        out_ydpi = requested;
-    }
-    else if (h->HWResolution[0] == 360 && h->HWResolution[1] == 360)
-    {
-      const char *resolution = get_option(options, "Resolution");
-
-      if (resolution && !strcmp(resolution, "360x180dpi"))
-      {
-        out_ydpi = 180;
-        combine  = 2;
-      }
-    }
+    out_ydpi = 180;
+    combine  = 2;
   }
-
-  if (out_ydpi == 180 && h->HWResolution[1] == 360)
-    combine = 2;
-  else if (out_ydpi != h->HWResolution[1])
+  else if (h->HWResolution[1] == 180)
   {
-    fprintf(stderr, "ERROR: " FILTER_NAME ": cannot convert %u dpi to %u dpi\n",
-            h->HWResolution[1], out_ydpi);
+    out_ydpi = 180;
+    combine  = 1;
+  }
+  else
+  {
+    fprintf(stderr, "ERROR: " FILTER_NAME ": unsupported vertical resolution %u dpi\n",
+            h->HWResolution[1]);
     return (0);
   }
 
@@ -440,21 +383,18 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h,
   max_cols = (unsigned)(MAX_PRINT_WIDTH_IN * h->HWResolution[0]);
 
   /*
-   * 360x360 needs two physical passes: with a 24-pin head the odd source
-   * rows can only be printed after a 1/360 inch paper step.  Every other
-   * output resolution is a single pass of 24 rows.
+   * The 24-pin head prints one 24-row band per ESC * command.
    */
 
-  block_rows = out_ydpi >= 360 ? 48 : 24;
-  passes     = out_ydpi >= 360 ? 2 : 1;
+  block_rows = 24;
 
   if (verbose)
     fprintf(stderr, "DEBUG: " FILTER_NAME ": page %ux%u px, in %ux%u dpi, "
             "out %ux%u dpi, combine %u, left margin %dpt, top margin %ldpt, "
-            "indent %ld, clip %ld, feed %ld, block %u rows, %u pass(es)\n",
+            "indent %ld, clip %ld, feed %ld, block %u rows\n",
             width, height, h->HWResolution[0], h->HWResolution[1],
             h->HWResolution[0], out_ydpi, combine, h->Margins[0], top_pt,
-            indent, start_col, feed, block_rows, passes);
+            indent, start_col, feed, block_rows);
 
   row  = malloc(bpl);
   band = calloc((size_t)block_rows * width, 1);
@@ -466,9 +406,9 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h,
     goto out;
   }
 
-  start_page(out, res);
+  start_page(out);
 
-  feed_rows(out, feed, out_ydpi);
+  feed_dots(out, feed);
   pos = feed;
 
   for (y = 0; y < out_height; y += block_rows)
@@ -537,9 +477,9 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h,
       last = start_col + (unsigned)(max_cols - indent) - 1;
     }
 
-    for (pass = 0; pass < passes; pass ++)
     {
       unsigned char *dataptr = data;
+      unsigned ncols;
 
       for (i = 0; i < (unsigned)indent; i ++)
       {
@@ -552,17 +492,9 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h,
       {
         unsigned char b0 = 0, b1 = 0, b2 = 0;
 
-        /*
-         * In two-pass mode pin k carries source row 2k on the first pass
-         * and row 2k+1 on the second one, so the two passes interleave
-         * into a continuous 360 dpi column.
-         */
-
         for (pin = 0; pin < 24; pin ++)
         {
-          src = passes == 2 ? 2 * pin + pass : pin;
-
-          if (src < rows && band[(size_t)src * width + i])
+          if (pin < rows && band[(size_t)pin * width + i])
           {
             if (pin < 8)
               b0 |= (unsigned char)(0x80 >> pin);
@@ -578,31 +510,20 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h,
         *dataptr ++ = b2;
       }
 
-      {
-        unsigned ncols = (unsigned)(dataptr - data) / 3;
+      ncols = (unsigned)(dataptr - data) / 3;
+      if (ncols == 0)
+        continue;
 
-        if (ncols == 0)
-          continue;
+      feed_dots(out, (long)y + feed - pos);
+      pos = (long)y + feed;
 
-        if (pass == 0)
-        {
-          feed_rows(out, (long)y + feed - pos, out_ydpi);
-          pos = (long)y + feed;
-        }
-        else
-        {
-          feed_rows(out, 1, out_ydpi);
-          pos += 1;
-        }
-
-        fputc(0x1b, out);
-        fputc('*', out);
-        fputc(res->mode, out);
-        fputc(ncols & 0xff, out);
-        fputc((ncols >> 8) & 0xff, out);
-        fwrite(data, 3, ncols, out);
-        fputc('\r', out);
-      }
+      fputc(0x1b, out);
+      fputc('*', out);
+      fputc(res->mode, out);
+      fputc(ncols & 0xff, out);
+      fputc((ncols >> 8) & 0xff, out);
+      fwrite(data, 3, ncols, out);
+      fputc('\r', out);
     }
   }
 
@@ -675,7 +596,7 @@ main(int argc, char *argv[])
   {
     pages ++;
 
-    if (!print_page(ras, &header, options, stdout))
+    if (!print_page(ras, &header, stdout))
     {
       status = 1;
       break;

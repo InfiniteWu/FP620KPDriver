@@ -4,7 +4,7 @@
 #
 set -eu
 
-VERSION="${VERSION:-0.1.1}"
+VERSION="${VERSION:-0.2.0}"
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUT="${OUT:-$HERE/../release}"
 PKG="fp620kp-linux-$VERSION"
@@ -36,11 +36,14 @@ tar -C "$HERE" -cf "$OUT/$PKG.tar" \
     --exclude='debian/*.debhelper.log' \
     --exclude='debian/printer-driver-fp620kp' \
     --exclude='rastertofp620kp' \
+    --exclude='texttofp620kp' \
     --exclude='fp620kp' \
+    --exclude='fp620kp-text' \
     --exclude='src/*.o' \
     --exclude='tools/lpgstatus' \
     --exclude='tools/pjl_probe' \
-    Makefile README.md install.sh release.sh jolimark-fp620kp.ppd \
+    Makefile README.md install.sh release.sh \
+    jolimark-fp620kp.ppd jolimark-fp620kp-text.ppd \
     jolimark-fp620kp-foomatic.ppd src tests tools debian LICENSE
 tar -C "$STAGE" -xf "$OUT/$PKG.tar"
 rm -f "$OUT/$PKG.tar"

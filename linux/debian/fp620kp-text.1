@@ -1,0 +1,66 @@
+.TH FP620KP-TEXT 1 "2026-12-23" "printer-driver-fp620kp 0.2.0" "User Commands"
+.SH NAME
+fp620kp-text \- check or preview the Jolimark FP-620K+ built-in font stream
+.SH SYNOPSIS
+.B fp620kp-text
+.RB [ \-\-check | \-\-emit ]
+.RB [ \-v | \-\-verbose ]
+.RI [ file ... ]
+.SH DESCRIPTION
+.B fp620kp-text
+reads UTF-8 text and checks whether it can be printed with the built-in
+character fonts of the Jolimark FP-620K+.
+It uses the same validation and ESC/P2K output module as the
+.BR texttofp620kp
+CUPS filter, so its result matches what the
+.I FP620K\-Text
+queue will do.
+.PP
+With no file arguments, or with
+.IR \- ,
+input is read from standard input.
+.PP
+Accepted in built-in font mode are printable ASCII, CR, LF, TAB, FF, and
+characters whose GB18030 encoding is 1 or 2 bytes.
+Invalid UTF-8, other control characters and every character whose GB18030
+encoding is 4 bytes force the raster graphics fallback in the CUPS filter.
+A UTF-8 BOM at the very start of the input is ignored; a U+FEFF character
+later in the input is rejected as a 4\-byte GB18030 character.
+.SH OPTIONS
+.TP
+.B \-\-check
+Report whether each input can use the built-in fonts (the default).
+.TP
+.B \-\-emit
+Write the ESC/P2K character stream to standard output instead of a report.
+.TP
+.BR \-v ", " \-\-verbose
+Print the validation summary to standard error when using
+.BR \-\-emit .
+.TP
+.BR \-h ", " \-\-help
+Show a short help message.
+.TP
+.BR \-V ", " \-\-version
+Show the program version.
+.SH "EXIT STATUS"
+.TP
+.B 0
+The input can be printed with the built-in fonts.
+.TP
+.B 1
+The input needs the raster graphics fallback, or a file could not be read.
+.TP
+.B 2
+A command-line option was invalid.
+.SH EXAMPLES
+.nf
+printf '中文测试\\n' | fp620kp-text --check
+printf 'Hello\\n' | fp620kp-text --emit > text.esc
+fp620kp-text \-\-check notes.txt
+.fi
+.SH SEE ALSO
+.BR texttofp620kp,
+.BR rastertofp620kp,
+.BR fp620kp-setup (1),
+.BR lp (1)

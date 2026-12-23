@@ -38,7 +38,7 @@
 #include <string.h>
 
 #define CLI_NAME    "fp620kp-text"
-#define CLI_VERSION "0.2.0"
+#define CLI_VERSION "0.1.2"
 
 static void
 usage(FILE *fp)

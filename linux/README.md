@@ -192,7 +192,7 @@ TEXT_PRINTER_NAME=FP620K2-T FP620K_DEVICE=/dev/usb/lp1 ./install.sh
 仓库提供 `.deb` 安装包，适合 Ubuntu/Debian 用户：
 
 ```bash
-sudo apt install ./printer-driver-fp620kp_0.2.0_amd64.deb
+sudo apt install ./printer-driver-fp620kp_0.1.2_amd64.deb
 sudo fp620kp-setup                     # 创建或更新 FP620K 与 FP620K-Text 队列
 sudo fp620kp-setup --default --test    # 设 FP620K 为默认并打印校准页
 ```
@@ -237,7 +237,7 @@ make deb
 
 发布前请把 `debian/control` 和 `debian/changelog` 中的维护者姓名/邮箱改成
 自己的；版本号同时写在 `debian/changelog` 和 `release.sh` 的默认值里（当前
-`0.2.0`）。源码使用 MIT 许可证，见 `LICENSE`。
+`0.1.2`）。源码使用 MIT 许可证，见 `LICENSE`。
 
 ## 打印
 

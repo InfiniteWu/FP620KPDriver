@@ -1,3 +1,15 @@
+printer-driver-fp620kp (0.1.3) unstable; urgency=medium
+
+  * Reduce 360x180 graphics bolding: fold each column's vertical black runs
+    into ceil(L/2) output rows instead of OR-ing adjacent row pairs.  For an
+    even-length run that starts on an odd source row, drop the trailing
+    output row so the stroke is not doubled; one-pixel horizontal strokes
+    are still preserved.
+  * Document the resulting ink weight and the remaining 1-bit grayscale
+    limitations for photos and halftones.
+
+ -- johnwoo <johnwoo@example.com>  Fri, 25 Dec 2026 12:31:21 +0800
+
 printer-driver-fp620kp (0.1.2) unstable; urgency=medium
 
   * Add built-in font text mode for plain text: new texttofp620kp filter

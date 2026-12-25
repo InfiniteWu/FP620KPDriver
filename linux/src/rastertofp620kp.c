@@ -29,10 +29,14 @@
  *     -o fp620k-unidirectional=0|1
  *
  * The PPD offers 180x180 and 360x180 dpi.  360x180 is a high-quality mode:
- * CUPS rasterizes at 360x360 and the filter combines pairs of rows (OR)
- * into 180 dpi before printing a single pass at 360x180.  Rendering CJK
- * text directly at 180 dpi makes Ghostscript drop many one-pixel horizontal
- * strokes.
+ * CUPS rasterizes at 360x360 and the filter folds vertical black runs into
+ * 180 dpi before printing a single pass at 360x180: a run of L source rows
+ * becomes ceil(L/2) output rows.  Simply OR-ing row pairs doubles an
+ * even-length stroke that starts on an odd row (for example a one-pixel
+ * horizontal line crossing an output-row boundary); dropping one endpoint
+ * of such a run avoids that bolding while keeping every one-pixel line.
+ * Rendering CJK text directly at 180 dpi makes Ghostscript drop many
+ * one-pixel horizontal strokes.
  *
  * Unidirectional printing is the default.  The printer's own "print
  * direction" setting defaults to AUTO, and neither this filter nor the
@@ -287,18 +291,19 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h, FILE *out)
   const struct resolution *res;
   unsigned	width, height, bpl, max_cols, block_rows;
   unsigned	out_ydpi, combine, out_height;
-  unsigned char	*row = NULL, *band = NULL, *data = NULL;
-  unsigned	x, y, r, k, i, pin;
+  unsigned char	*row = NULL, *row2 = NULL, *band = NULL, *data = NULL;
+  unsigned char	*colstate = NULL;
+  unsigned	x, y, r, i, pin;
   long		start_col, indent, feed, pos;
   long		top_pt;
   int		ok = 0;
 
   /*
    * This driver only outputs 180 dpi vertically.  360x180 is rendered by
-   * CUPS at 360x360 and then reduced by OR-ing pairs of source rows.
-   * Ghostscript drops many one-pixel horizontal strokes when it rasterizes
-   * CJK text directly at 180 dpi; rendering at 360 dpi first and combining
-   * the rows keeps them.
+   * CUPS at 360x360 and then reduced to 180 dpi by folding each column's
+   * vertical black runs.  Ghostscript drops many one-pixel horizontal
+   * strokes when it rasterizes CJK text directly at 180 dpi; rendering at
+   * 360 dpi first and folding the rows keeps them without OR's bolding.
    */
 
   if (h->HWResolution[1] == 360)
@@ -397,10 +402,14 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h, FILE *out)
             indent, start_col, feed, block_rows);
 
   row  = malloc(bpl);
+  row2 = malloc(bpl);
   band = calloc((size_t)block_rows * width, 1);
+  /* 0 = no active vertical run, 1 = started on an even row,
+     2 = started on an odd row (used only when combine == 2). */
+  colstate = calloc(width, 1);
   data = malloc((size_t)3 * (width + (size_t)indent));
 
-  if (!row || !band || !data)
+  if (!row || !row2 || !band || !colstate || !data)
   {
     fprintf(stderr, "ERROR: " FILTER_NAME ": out of memory\n");
     goto out;
@@ -427,7 +436,57 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h, FILE *out)
       if (sr >= height)
         break;
 
-      for (k = 0; k < combine && sr + k < height; k ++)
+      if (combine == 2)
+      {
+        int has_bottom = sr + 1 < height;
+
+        if (cupsRasterReadPixels(ras, row, bpl) != bpl ||
+            (has_bottom && cupsRasterReadPixels(ras, row2, bpl) != bpl))
+        {
+          fprintf(stderr, "ERROR: " FILTER_NAME ": short raster row\n");
+          goto out;
+        }
+
+        for (x = start_col; x < width; x ++)
+        {
+          int top = is_black(h, row, x);
+          int bottom = has_bottom ? is_black(h, row2, x) : 0;
+          unsigned char state = colstate[x];
+          unsigned char next = 0;
+          int keep = 0;
+
+          if (top && bottom)
+          {
+            /* Full pair: keep.  If a run starts here, it starts on the
+               even (top) row. */
+            keep = 1;
+            next = state ? state : 1;
+          }
+          else if (top)
+          {
+            /* Run ends on the even (top) row.  If it began on an odd row
+               L is even and the run would otherwise cover L/2 + 1 output
+               rows instead of L/2; drop this end endpoint. */
+            keep = state == 2 ? 0 : 1;
+            next = 0;
+          }
+          else if (bottom)
+          {
+            /* New run starts on the odd (bottom) row. */
+            keep = 1;
+            next = 2;
+          }
+
+          colstate[x] = next;
+
+          if (keep)
+          {
+            band[(size_t)r * width + x] = 1;
+            any = 1;
+          }
+        }
+      }
+      else
       {
         if (cupsRasterReadPixels(ras, row, bpl) != bpl)
         {
@@ -532,6 +591,8 @@ print_page(cups_raster_t *ras, const cups_page_header2_t *h, FILE *out)
 
 out:
   free(row);
+  free(row2);
+  free(colstate);
   free(band);
   free(data);
 
